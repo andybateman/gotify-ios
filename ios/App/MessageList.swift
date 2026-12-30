@@ -81,8 +81,9 @@ struct MessageRow: View {
             }
         }
         .overlay(alignment: .leading) {
-            if let colour = message.level.colour {
-                Capsule().fill(colour).frame(width: 4).offset(x: -10)
+            // Urgent only: when nearly every message has a bar, a bar means nothing.
+            if message.level == .urgent {
+                Capsule().fill(.red).frame(width: 4).offset(x: -10)
             }
         }
         .accessibilityElement(children: .ignore)

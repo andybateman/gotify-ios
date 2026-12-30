@@ -9,7 +9,7 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.2" # raise this when the app changes in a way you would notice
+    MARKETING_VERSION: "0.3" # raise this when the app changes in a way you would notice
     CURRENT_PROJECT_VERSION: "1" # install.sh swaps in the date and time
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1"
