@@ -1,0 +1,68 @@
+# Run `xcodegen` in this folder to make Gotify.xcodeproj. The project file isn't kept in git.
+name: Gotify
+options:
+  deploymentTarget:
+    iOS: "26.0"
+configFiles:
+  Debug: Config.xcconfig # APP_ID and DEVELOPMENT_TEAM
+  Release: Config.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.2" # raise this when the app changes in a way you would notice
+    CURRENT_PROJECT_VERSION: "1" # install.sh swaps in the date and time
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  Gotify:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    dependencies:
+      - target: NotificationService
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID)
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Gotify
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        AppGroup: group.$(APP_ID)
+        NSUserActivityTypes: [INSendMessageIntent] # needed to put a Gotify app's icon on its alerts
+        ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true # dev/fake_gotify.py on localhost; real servers still need https
+    entitlements:
+      path: App/Gotify.entitlements
+      properties:
+        aps-environment: development # Xcode swaps this for production when it signs for TestFlight
+        com.apple.developer.usernotifications.time-sensitive: true
+        com.apple.developer.usernotifications.communication: true
+        # Same first group in both targets, so the extension can read the key the app made.
+        com.apple.security.application-groups: ["group.$(APP_ID)"]
+        keychain-access-groups: ["$(AppIdentifierPrefix)$(APP_ID).shared"]
+  NotificationService:
+    type: app-extension
+    platform: iOS
+    sources: [NotificationService, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID).notificationservice
+    info:
+      path: NotificationService/Info.plist
+      properties:
+        CFBundleDisplayName: Gotify Notifications
+        AppGroup: group.$(APP_ID)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    entitlements:
+      path: NotificationService/NotificationService.entitlements
+      properties:
+        com.apple.security.application-groups: ["group.$(APP_ID)"]
+        keychain-access-groups: ["$(AppIdentifierPrefix)$(APP_ID).shared"]

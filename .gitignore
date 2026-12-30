@@ -1,0 +1,19 @@
+.DS_Store
+.venv/
+__pycache__/
+.pytest_cache/
+*.p8
+.env
+*.db
+ios/*.xcodeproj
+ios/Local.xcconfig
+ios/**/Info.plist
+ios/**/*.entitlements
+.claude/
+# Notes about one particular house, kept at home
+/CHANGELOG.md
+/HANDOVER.md
+/HOWITWORKS.md
+/secrets/
+/data/
+ios/build/

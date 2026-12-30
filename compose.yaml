@@ -1,0 +1,26 @@
+# iPush beside Gotify. Already running Gotify? Add only the ipush service to your own file.
+services:
+  gotify:
+    image: gotify/server:3.2.0
+    restart: unless-stopped
+    ports:
+      - 8090:80
+    volumes:
+      - ./data/gotify:/app/data
+
+  ipush:
+    build: ./ipush
+    restart: unless-stopped
+    mem_limit: 128m
+    environment:
+      GOTIFY_URL: http://gotify
+      GOTIFY_CLIENT_TOKEN_FILE: /secrets/gotify_client_token
+      APNS_KEY_FILE: /secrets/apns.p8
+      APNS_KEY_ID: ${APNS_KEY_ID}
+      APNS_TEAM_ID: ${APNS_TEAM_ID}
+      APNS_TOPIC: ${APNS_TOPIC}
+    ports:
+      - 8091:8080
+    volumes:
+      - ./data/ipush:/data
+      - ./secrets:/secrets:ro

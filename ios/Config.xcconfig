@@ -1,0 +1,5 @@
+// Yours go in Local.xcconfig, which stays out of git:
+//   APP_ID = com.yourname.gotify
+//   DEVELOPMENT_TEAM = ABCDE12345
+APP_ID = com.example.gotify
+#include? "Local.xcconfig"

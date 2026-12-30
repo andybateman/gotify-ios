@@ -1,0 +1,55 @@
+# Tests the bridge, builds its image and checks the app compiles (unsigned, no keys).
+name: Checks
+on:
+  push:
+    paths: ['ipush/**', 'ios/**', '.github/workflows/checks.yml']
+permissions:
+  contents: read
+jobs:
+  ipush:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: pip install -r ipush/requirements.txt pytest && python -m pytest -q ipush
+      # Kept as a file to download, for a server that would rather not build its own.
+      - name: Build the image
+        run: |
+          docker build -t "ipush:${{ github.sha }}" ipush
+          docker save "ipush:${{ github.sha }}" | gzip > "$RUNNER_TEMP/ipush-image.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ipush-image
+          path: ${{ runner.temp }}/ipush-image.tar.gz
+          retention-days: 7
+          compression-level: 0
+  app:
+    runs-on: xcode-27
+    timeout-minutes: 10
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the list, date and Markdown logic
+        run: |
+          swiftc ios/Tests/main.swift ios/App/Models.swift ios/App/Timeline.swift ios/App/MessageText.swift -o "$RUNNER_TEMP/t"
+          "$RUNNER_TEMP/t"
+      - run: brew install xcodegen
+      - working-directory: ios
+        run: |
+          xcodegen
+          xcodebuild -project Gotify.xcodeproj -scheme Gotify -destination 'generic/platform=iOS Simulator' \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -derivedDataPath "$RUNNER_TEMP/dd" -quiet build
+          tar czf "$RUNNER_TEMP/Gotify-simulator.tar.gz" -C "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator" Gotify.app
+      # For looking at the app in the Mac's simulator, with ios/dev/fake_gotify.py behind it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulator-app
+          path: ${{ runner.temp }}/Gotify-simulator.tar.gz
+          retention-days: 7
+          compression-level: 0
