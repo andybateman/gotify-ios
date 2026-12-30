@@ -1,18 +1,11 @@
 # Gotify for iPhone, with real push
 
-<!-- Project metadata: read by the project tools, hidden when the README is rendered.
-**Keywords:** Gotify, iOS app, iPhone, push notifications, APNs, SwiftUI, Swift, iPush, notification bridge, WebSocket, Notification Service Extension, end-to-end encryption, Xcode, Apple Developer, Docker, Tailscale, self-hosted, home lab alerts, Python, communication notifications
-**Status:** Active
-**Start Date:** 2026-12-30
-**Last Updated:** 2026-12-30
--->
-
 An iPhone app for a [Gotify](https://gotify.net) server you run yourself, and the small server that gets its alerts to a locked phone.
 
 | Folder | What it is |
 |---|---|
-| [`ios/`](ios) | **The client.** A SwiftUI app and the extension that decrypts each alert |
-| [`ipush/`](ipush) | **The server.** iPush, one Python file in a container beside Gotify |
+| [`ios/`](../ios) | **The client.** A SwiftUI app and the extension that decrypts each alert |
+| [`ipush/`](../ipush) | **The server.** iPush, one Python file in a container beside Gotify |
 
 This is a personal project, not an official Gotify one, and it isn't on the App Store. You build it with your own Apple Developer account.
 
@@ -77,7 +70,7 @@ docker compose up -d --build ipush
 curl localhost:8091/health
 ```
 
-`"connected": true` means it can hear Gotify. Already have Gotify in another stack? Copy the `ipush` service from [`compose.yaml`](compose.yaml) into it, and set `GOTIFY_URL`.
+`"connected": true` means it can hear Gotify. Already have Gotify in another stack? Copy the `ipush` service from [`compose.yaml`](../compose.yaml) into it, and set `GOTIFY_URL`.
 
 The app insists on **https** for both servers, so put a reverse proxy or Tailscale Serve in front of them.
 
@@ -131,4 +124,4 @@ GitHub Actions runs the tests, builds the container and compiles the app on ever
 
 ## Credits and licence
 
-[MIT](LICENSE). The Gotify logo is by the [Gotify project](https://github.com/gotify/logo) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), cropped and recoloured here. The original Go gopher was designed by Renee French.
+[MIT](../LICENSE). The Gotify logo is by the [Gotify project](https://github.com/gotify/logo) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), cropped and recoloured here. The original Go gopher was designed by Renee French.

@@ -244,7 +244,7 @@ class Bridge:
                 except Retry as error:
                     self.failing = True
                     log.error("push failed, will retry: %s", error)
-                except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as error:
+                except (TimeoutError, aiohttp.ClientError, OSError) as error:
                     log.error("lost Gotify: %s", type(error).__name__)
                 finally:
                     self.connected = False

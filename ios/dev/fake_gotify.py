@@ -7,7 +7,7 @@ POST /say?title=..&message=..&priority=.. sends a live one.
 """
 import struct
 import zlib
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 from aiohttp import web
 
@@ -96,7 +96,7 @@ async def say(request):
     q = request.query
     message = {"id": max((m["id"] for m in messages), default=0) + 1, "appid": 2, "title": q.get("title", "Live"),
                "message": q.get("message", "Hello"), "priority": int(q.get("priority", 5)),
-               "date": datetime.now(timezone.utc).isoformat()}
+               "date": datetime.now(UTC).isoformat()}
     messages.insert(0, message)
     for socket in list(sockets):
         await socket.send_json(message)

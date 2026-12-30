@@ -11,9 +11,11 @@ ios/**/Info.plist
 ios/**/*.entitlements
 .claude/
 # Notes about one particular house, kept at home
+/README.md
 /CHANGELOG.md
 /HANDOVER.md
 /HOWITWORKS.md
+/gotify-icons/
 /secrets/
 /data/
 ios/build/

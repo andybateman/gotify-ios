@@ -6,7 +6,6 @@ import os
 import sys
 from pathlib import Path
 
-import aiohttp
 import httpx
 import pytest
 from aiohttp import web
@@ -16,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-import ipush  # noqa: E402
+import ipush
 
 KEY = bytes(range(32))
 TOKEN = "ab" * 32
