@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
       - name: Test the list, date and Markdown logic
         run: |
-          swiftc ios/Tests/main.swift ios/App/Models.swift ios/App/Timeline.swift ios/App/MessageText.swift -o "$RUNNER_TEMP/t"
+          swiftc ios/Tests/main.swift ios/App/Models.swift ios/App/Timeline.swift ios/App/MessageText.swift ios/App/Snapshot.swift ios/Shared/PushMessage.swift -o "$RUNNER_TEMP/t"
           "$RUNNER_TEMP/t"
       - run: brew install xcodegen
       - working-directory: ios

@@ -24,6 +24,14 @@ struct Timeline {
         hasMore = more
     }
 
+    /// One app's share of what's already here, to show while the server is asked for the rest.
+    func only(_ app: Int) -> Timeline {
+        var part = self
+        part.messages.removeAll { $0.appid != app }
+        part.hasMore = hasMore && !part.messages.isEmpty
+        return part
+    }
+
     mutating func append(older page: MessagePage) {
         let bottom = messages.last?.id ?? .max
         messages += page.messages.filter { $0.id < bottom && !deleted.contains($0.id) }

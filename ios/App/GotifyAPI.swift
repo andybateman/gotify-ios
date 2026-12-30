@@ -6,6 +6,14 @@ struct GotifyAPI {
     let ipush: URL
     let clientToken: String
 
+    /// Our own session, with nothing kept on disk. The shared one files every reply in Caches, token and all.
+    /// No point locking the key in the Keychain with a copy under the mat.
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
+
     struct Failure: LocalizedError {
         let host: String, status: Int
         var errorDescription: String? {
@@ -15,11 +23,16 @@ struct GotifyAPI {
 
     /// The newest messages, or those before `since`. `app` keeps it to one application.
     func messages(app: Int? = nil, since: Int? = nil, limit: Int = 50) async throws -> MessagePage {
+        try JSONDecoder().decode(MessagePage.self, from: await messageData(app: app, since: since, limit: limit))
+    }
+
+    /// The same, as sent, for keeping a copy.
+    func messageData(app: Int? = nil, since: Int? = nil, limit: Int = 50) async throws -> Data {
         let path = app.map { "application/\($0)/message" } ?? "message"
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let since { query.append(URLQueryItem(name: "since", value: String(since))) }
         let url = gotify.appending(path: path).appending(queryItems: query)
-        return try JSONDecoder().decode(MessagePage.self, from: await send(URLRequest(url: url)))
+        return try await send(URLRequest(url: url))
     }
 
     /// Gotify has no way to ask for one message, but "one message, before the next ID" comes to the same thing.
@@ -27,8 +40,8 @@ struct GotifyAPI {
         try await messages(since: id + 1, limit: 1).messages.first { $0.id == id }
     }
 
-    func applications() async throws -> [GotifyApp] {
-        try JSONDecoder().decode([GotifyApp].self, from: await send(URLRequest(url: gotify.appending(path: "application"))))
+    func applicationData() async throws -> Data {
+        try await send(URLRequest(url: gotify.appending(path: "application")))
     }
 
     func delete(_ message: Message) async throws {
@@ -75,7 +88,7 @@ struct GotifyAPI {
         var request = request
         request.timeoutInterval = 15
         request.setValue(clientToken, forHTTPHeaderField: "X-Gotify-Key")
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await Self.session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw Failure(host: request.url?.host() ?? "Server", status: status) }
         return data

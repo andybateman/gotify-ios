@@ -7,6 +7,9 @@ struct ContentView: View {
 
     private struct Listening: Equatable { let active: Bool, session: Int }
 
+    /// A glance at Notification Centre only makes the app inactive. Hang up when it really leaves, not when it blinks.
+    private var onScreen: Bool { phase != .background }
+
     var body: some View {
         NavigationStack(path: $model.path) {
             MessageList(model: model)
@@ -24,13 +27,13 @@ struct ContentView: View {
         } message: {
             Text(model.deleteError ?? "")
         }
-        .task {
-            showSettings = !model.isSetUp
-            await model.start()
+        .task { showSettings = !model.isSetUp }
+        .task(id: onScreen) {
+            if onScreen { await model.start() }
         }
         // Leaving the app cancels this, and coming back starts it again.
-        .task(id: Listening(active: phase == .active, session: model.session)) {
-            if phase == .active { await model.listen() }
+        .task(id: Listening(active: onScreen, session: model.session)) {
+            if onScreen { await model.listen() }
         }
     }
 }

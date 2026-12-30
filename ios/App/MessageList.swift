@@ -2,17 +2,20 @@ import SwiftUI
 
 struct MessageList: View {
     let model: AppModel
+    @AppStorage(Density.key) private var density = Density.compact
 
     var body: some View {
         List {
             if let error = model.loadError {
-                Label(error, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(.red)
+                // Red on the symbol only: small red print on white is hard to read, and this line is worth reading.
+                Label { Text(error) } icon: { Image(systemName: "wifi.exclamationmark").foregroundStyle(.red) }
+                    .font(.footnote)
             }
             ForEach(model.timeline.messages) { message in
-                NavigationLink(value: message) { MessageRow(model: model, message: message) }
+                NavigationLink(value: message) { MessageRow(model: model, message: message, density: density) }
                     // The chevron costs a word or two a line, and everyone knows a message opens.
                     .navigationLinkIndicatorVisibility(.hidden)
-                    .listRowInsets(EdgeInsets(top: 7, leading: 14, bottom: 8, trailing: 14))
+                    .listRowInsets(EdgeInsets(top: density.padding, leading: 14, bottom: density.padding + 1, trailing: 14))
                     // Only in the full list: one app's alerts can all be urgent, and an all-red screen warns of nothing.
                     .listRowBackground(message.level == .urgent && model.filter == nil ? Color.red.opacity(0.1) : Color.clear)
                     // No full swipe: this deletes from the server, so it takes a deliberate tap.
@@ -24,8 +27,9 @@ struct MessageList: View {
                 ProgressView()
                     .frame(maxWidth: .infinity)
                     .listRowSeparator(.hidden)
-                    // A new identity each time, or SwiftUI only asks for the first extra page.
-                    .id(model.timeline.messages.last?.id)
+                    // A new identity each time, or SwiftUI only asks for the first extra page. The filter is part of
+                    // who this spinner is: the same last message in a different list is a different question.
+                    .id("\(model.filter ?? 0)-\(model.timeline.messages.last?.id ?? 0)")
                     .task { await model.loadOlder() }
             }
         }
@@ -48,27 +52,31 @@ struct MessageList: View {
     }
 }
 
-/// One message in as few lines as will still read well: a title with the time, then the gist.
+/// One message: a title with the time, then the gist. The density says how much of it, and how tightly packed.
 struct MessageRow: View {
     let model: AppModel
     let message: Message
+    let density: Density
     @Environment(\.dynamicTypeSize) private var textSize
-    @ScaledMetric(relativeTo: .subheadline) private var iconSize = 30
+    /// How far text is scaled, as a percentage. It gets rounded to the nearest pixel, so scaling from 1 would be lumpy.
+    @ScaledMetric(relativeTo: .subheadline) private var textScale: CGFloat = 100
 
     private var appName: String { model.apps[message.appid]?.name ?? "" }
 
     var body: some View {
+        // Worked out once and served twice, to the eye and to VoiceOver. Nobody enjoys digesting the same thing twice.
+        let digest = MessageText.digest(message)
         HStack(alignment: .top, spacing: 10) {
             // Grows with the text, but not so far that it crowds the words out.
-            AppIcon(model: model, app: message.appid, size: min(iconSize, 44))
+            AppIcon(model: model, app: message.appid, size: min(density.iconSize * textScale / 100, max(density.iconSize, 44)))
                 .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: density.lineGap) {
                 if textSize.isAccessibilitySize {
                     // Side by side, the time would squeeze the title down to a word a line.
                     // So who and when share the second line, and the message gets the rest to itself.
                     heading
                     byline.font(.subheadline).foregroundStyle(.secondary)
-                    Text(MessageText.digest(message)).font(.subheadline).lineLimit(3)
+                    Text(digest).font(density.font).lineLimit(max(density.summaryLines, 3))
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         heading.frame(maxWidth: .infinity, alignment: .leading)
@@ -76,7 +84,7 @@ struct MessageRow: View {
                             Text(date.listTime).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
-                    summary.font(.subheadline).lineLimit(2)
+                    summary(digest).font(density.font).lineLimit(density.summaryLines)
                 }
             }
         }
@@ -87,7 +95,7 @@ struct MessageRow: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spoken)
+        .accessibilityLabel(spoken(digest))
     }
 
     private var heading: some View {
@@ -100,7 +108,7 @@ struct MessageRow: View {
                 Text(title)
             }
         }
-        .font(.subheadline.weight(.semibold))
+        .font(density.font.weight(.semibold))
         .lineLimit(2)
     }
 
@@ -114,15 +122,15 @@ struct MessageRow: View {
     }
 
     /// The app's name leads the text, chat-list style, rather than taking a line of its own.
-    private var summary: Text {
-        let body = Text(MessageText.digest(message))
+    private func summary(_ digest: AttributedString) -> Text {
+        let body = Text(digest)
         guard let sender else { return body }
         return Text("\(Text("\(sender) · ").fontWeight(.medium).foregroundStyle(.secondary))\(body)")
     }
 
-    private var spoken: String {
+    private func spoken(_ digest: AttributedString) -> String {
         [message.level == .urgent ? "Urgent" : "", appName, message.title,
-         String(MessageText.digest(message).characters), message.date?.listTime ?? ""]
+         String(digest.characters), message.date?.listTime ?? ""]
             .filter { !$0.isEmpty }
             .joined(separator: ", ")
     }

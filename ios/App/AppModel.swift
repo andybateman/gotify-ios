@@ -11,9 +11,9 @@ final class AppModel {
         case failed(String)
     }
 
-    var gotifyURL = UserDefaults.standard.string(forKey: "gotifyURL") ?? ""
-    var ipushURL = UserDefaults.standard.string(forKey: "ipushURL") ?? ""
-    var clientToken = ((try? Keychain.read(.clientToken)) ?? nil).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    private(set) var gotifyURL = UserDefaults.standard.string(forKey: "gotifyURL") ?? ""
+    private(set) var ipushURL = UserDefaults.standard.string(forKey: "ipushURL") ?? ""
+    private(set) var clientToken = ((try? Keychain.read(.clientToken)) ?? nil).map { String(decoding: $0, as: UTF8.self) } ?? ""
     private(set) var push = Push.notSetUp
     private(set) var timeline = Timeline()
     private(set) var apps: [Int: GotifyApp] = [:]
@@ -26,14 +26,30 @@ final class AppModel {
     /// What's open on top of the list. An alert puts its message here.
     var path: [Message] = []
     var deleteError: String?
-    private var loadingOlder = false
+    /// The full list, put aside while one app's messages are showing.
+    private var everything = Timeline()
+    /// The server and token the messages on screen came from.
+    private var connection: [String] = []
 
     var isSetUp: Bool { api != nil }
 
-    private var api: GotifyAPI? {
-        guard !clientToken.isEmpty, let gotify = Self.server(gotifyURL), let ipush = Self.server(ipushURL)
-        else { return nil }
-        return GotifyAPI(gotify: gotify, ipush: ipush, clientToken: clientToken)
+    /// Alerts won't arrive, and that's worth a mark outside Settings.
+    var pushIsBroken: Bool {
+        switch push {
+        case .denied, .failed: true
+        case .notSetUp, .working, .registered: false
+        }
+    }
+
+    private var api: GotifyAPI? { Self.connect(gotifyURL, ipushURL, clientToken) }
+
+    static func canConnect(_ gotify: String, _ ipush: String, _ token: String) -> Bool {
+        connect(gotify, ipush, token) != nil
+    }
+
+    private static func connect(_ gotify: String, _ ipush: String, _ token: String) -> GotifyAPI? {
+        guard !token.isEmpty, let gotify = server(gotify), let ipush = server(ipush) else { return nil }
+        return GotifyAPI(gotify: gotify, ipush: ipush, clientToken: token)
     }
 
     private static func server(_ text: String) -> URL? {
@@ -51,10 +67,32 @@ final class AppModel {
             (gotifyURL, ipushURL, clientToken) = (demo, demo, "demo")
         }
         #endif
+        connection = [gotifyURL, clientToken]
+        restore()
     }
 
-    func save() async {
-        clientToken = clientToken.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Last time's messages, to read while Gotify is asked for this time's.
+    private func restore() {
+        guard let api, let saved = Snapshot.load(server: api.gotify),
+              let page = try? JSONDecoder().decode(MessagePage.self, from: saved.messages),
+              let apps = try? JSONDecoder().decode([GotifyApp].self, from: saved.apps)
+        else { return }
+        timeline.refresh(page, newestAtRequest: 0)
+        self.apps = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
+    }
+
+    /// A different server, or a different user on the same one: nothing on screen belongs to it.
+    private func forget() {
+        Snapshot.clear()
+        (timeline, everything, apps, path) = (Timeline(), Timeline(), [:], [])
+        filter = nil
+        hasLoaded = false
+        loadError = nil
+    }
+
+    func save(gotify: String, ipush: String, token: String) async {
+        (gotifyURL, ipushURL) = (gotify, ipush)
+        clientToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
         UserDefaults.standard.set(gotifyURL, forKey: "gotifyURL")
         UserDefaults.standard.set(ipushURL, forKey: "ipushURL")
         do {
@@ -63,17 +101,23 @@ final class AppModel {
             push = .failed(error.localizedDescription)
             return
         }
+        if connection != [gotifyURL, clientToken] {
+            connection = [gotifyURL, clientToken]
+            forget()
+        }
         session += 1
+        push = .notSetUp // so the button is seen to do something, even if we were registered already
         await start()
     }
 
-    /// Runs at every launch: Apple can change the device token, so iPush needs the current one each time.
+    /// Runs on every return to the app and not just at launch. Apple can change our number, and iPush can lose it.
+    /// Either way, this is the call back.
     func start() async {
         guard isSetUp else { return }
         #if DEBUG
         if ProcessInfo.processInfo.environment["GOTIFY_DEMO_URL"] != nil { return }
         #endif
-        push = .working
+        if push != .registered { push = .working } // no need to flicker when all is well
         do {
             guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) else {
                 push = .denied
@@ -87,11 +131,15 @@ final class AppModel {
 
     func refresh() async {
         guard let api else { return }
-        let (filter, newest) = (filter, timeline.newestID)
+        let (filter, newest, session) = (filter, timeline.newestID, session)
         do {
-            async let page = api.messages(app: filter)
-            async let apps = api.applications()
-            let (newPage, newApps) = try await (page, apps)
+            async let messages = api.messageData(app: filter)
+            async let apps = api.applicationData()
+            let (messageData, appData) = try await (messages, apps)
+            let newPage = try JSONDecoder().decode(MessagePage.self, from: messageData)
+            let newApps = try JSONDecoder().decode([GotifyApp].self, from: appData)
+            guard session == self.session else { return } // these are the old server's
+            if filter == nil { Snapshot(server: api.gotify, messages: messageData, apps: appData).save() }
             self.apps = Dictionary(uniqueKeysWithValues: newApps.map { ($0.id, $0) })
             Task { await IconSync.run(newApps) { api.iconURL($0) } }
             guard filter == self.filter else { return } // the filter changed while we waited
@@ -107,23 +155,32 @@ final class AppModel {
         apps[app].flatMap { api?.iconURL($0) }
     }
 
+    /// Fetches the next page, and keeps trying while the spinner is on screen: it only asks once per page.
     func loadOlder() async {
-        guard let api, !loadingOlder, timeline.hasMore, let last = timeline.messages.last else { return }
-        loadingOlder = true
-        defer { loadingOlder = false }
-        let filter = filter
-        do {
-            let page = try await api.messages(app: filter, since: last.id)
-            if filter == self.filter { timeline.append(older: page) }
-        } catch {
-            if !Task.isCancelled { loadError = error.localizedDescription }
+        guard let last = timeline.messages.last else { return }
+        let (filter, session) = (filter, session)
+        while !Task.isCancelled, let api, timeline.hasMore {
+            do {
+                let page = try await api.messages(app: filter, since: last.id)
+                // The list may have moved on while we waited. If so, a new spinner has already asked for the right page.
+                guard filter == self.filter, session == self.session, timeline.messages.last?.id == last.id else { return }
+                timeline.append(older: page)
+                loadError = nil
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                loadError = error.localizedDescription
+            }
+            try? await Task.sleep(for: .seconds(5))
         }
     }
 
     func show(only app: Int?) async {
         guard app != filter else { return }
+        if filter == nil { everything = timeline }
         filter = app
-        timeline = Timeline()
+        // Start with what's here already. The refresh fills in the rest.
+        timeline = app.map { everything.only($0) } ?? everything
         hasLoaded = false
         await refresh()
     }
@@ -153,11 +210,13 @@ final class AppModel {
     func delete(_ message: Message) async {
         guard let api else { return }
         timeline.delete(message)
+        everything.delete(message)
         path.removeAll { $0.id == message.id }
         do {
             try await api.delete(message)
         } catch {
             if filter == nil || filter == message.appid { timeline.undoDelete(message) }
+            everything = Timeline() // it may not know where this one goes, so fetch it afresh next time
             deleteError = error.localizedDescription
         }
     }

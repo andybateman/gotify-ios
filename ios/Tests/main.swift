@@ -1,5 +1,5 @@
 // Checks the list, date and Markdown logic. Runs on a Mac or in Actions without a simulator:
-//   swiftc ios/Tests/main.swift ios/App/{Models,Timeline,MessageText}.swift -o /tmp/t && /tmp/t
+//   swiftc ios/Tests/main.swift ios/App/{Models,Timeline,MessageText,Snapshot}.swift ios/Shared/PushMessage.swift -o /tmp/t && /tmp/t
 import Foundation
 
 var failures = 0
@@ -7,9 +7,9 @@ func expect<T: Equatable>(_ got: T, _ want: T, _ what: String) {
     if got == want { print("ok    \(what)") } else { failures += 1; print("FAIL  \(what): got \(got), wanted \(want)") }
 }
 func decode<T: Decodable>(_ json: String) -> T { try! JSONDecoder().decode(T.self, from: Data(json.utf8)) }
-func msg(_ id: Int) -> Message { Message(id: id, appid: 1, title: "", message: "") }
+func msg(_ id: Int, app: Int = 1) -> Message { Message(id: id, appid: app, title: "", message: "") }
 func page(_ ids: [Int], more: Bool) -> MessagePage {
-    MessagePage(messages: ids.map(msg), paging: .init(next: more ? "/message?since=1" : nil))
+    MessagePage(messages: ids.map { msg($0) }, paging: .init(next: more ? "/message?since=1" : nil))
 }
 func ids(_ t: Timeline) -> [Int] { t.messages.map(\.id) }
 
@@ -37,6 +37,15 @@ expect(ids(t), [50, 49, 48], "a failed delete goes back in its place")
 t.refresh(page([], more: false), newestAtRequest: 50)
 expect(ids(t), [], "emptied elsewhere")
 
+var all = Timeline()
+all.refresh(MessagePage(messages: [msg(9), msg(8, app: 2), msg(7), msg(6, app: 2)], paging: .init(next: "/x")), newestAtRequest: 0)
+var two = all.only(2)
+expect(ids(two), [8, 6], "one app's share of the list")
+expect(two.hasMore, true, "and there may be more of it")
+two.refresh(MessagePage(messages: [msg(10, app: 2), msg(8, app: 2)], paging: .init(next: "/x")), newestAtRequest: 8)
+expect(ids(two), [10, 8, 6], "the server's page joins on to it")
+expect(all.only(3).hasMore, false, "no spinner under an empty list")
+
 let full: Message = decode(#"{"id":1,"appid":2,"message":"x","title":"T","priority":8,"date":"2026-12-30T15:32:01.123456789+13:00","extras":{"client::display":{"contentType":"text/markdown"},"client::notification":{"click":{"url":"https://a.nz/b"}}}}"#)
 expect(full.date, Date(timeIntervalSince1970: 1_798_597_921), "nine decimals and a time zone")
 expect(full.isMarkdown, true, "markdown flag")
@@ -53,5 +62,26 @@ expect(md.runs.compactMap(\.link).count, 1, "markdown link")
 let plain = MessageText.plain("🐹 see https://a.nz/x **now**")
 expect(text(plain), "🐹 see https://a.nz/x **now**", "plain text is left alone")
 expect(plain.runs.compactMap(\.link).first?.absoluteString, "https://a.nz/x", "plain link found after an emoji")
+
+let logged: Message = decode(#"{"id":1,"appid":2,"message":"One\n\n  \nsee https://a.nz/x"}"#)
+expect(text(MessageText.digest(logged)), "One see https://a.nz/x", "digest runs lines together")
+expect(MessageText.digest(logged).runs.compactMap(\.link).count, 0, "digest has no links to tap by mistake")
+let marked: Message = decode(##"{"id":1,"appid":2,"message":"# Backup\n\n- **4tb** [log](https://a.nz)","extras":{"client::display":{"contentType":"text/markdown"}}}"##)
+expect(text(MessageText.digest(marked)), "Backup • 4tb log", "digest of Markdown")
+expect(MessageText.digest(marked).runs.compactMap(\.link).count, 0, "with its links off too")
+
+let file = FileManager.default.temporaryDirectory.appending(path: "gotify-test-\(UUID()).json")
+let (home, away) = (URL(string: "https://a.nz")!, URL(string: "https://b.nz")!)
+Snapshot(server: home, messages: Data("m".utf8), apps: Data("a".utf8)).save(to: file)
+expect(Snapshot.load(server: home, from: file)?.messages, Data("m".utf8), "saved messages come back")
+expect(Snapshot.load(server: away, from: file) == nil, true, "but not for another server")
+Snapshot.clear(file)
+expect(Snapshot.load(server: home, from: file) == nil, true, "and not once cleared")
+
+// Sealed by iPush's own build_payload. If either end changes the recipe, it shows here and not on the lock screen.
+let seal = "AAAAAAAAAAAAAAAAdZ7cupcWo4okiItUaFz4/fB5dmAEoUJb6erf5ufFfXQMPoXXX4LLJB/jU5ikvRovzmJj3FlTDcAi003j4UAhiskbVm+xvTmMtqkjWIadauRqYTorZwmdMe9hg6L//Tt5"
+let opened = try? PushMessage(sealed: seal, key: Data(0..<32))
+expect([opened?.title, opened?.message], ["Backups", "Kererū on the line 🐹"], "opens what iPush seals")
+expect([opened?.id, opened?.appid], [7, 3], "and knows which message it was")
 
 exit(failures == 0 ? 0 : 1)

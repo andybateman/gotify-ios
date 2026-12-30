@@ -254,22 +254,36 @@ class Bridge:
 
 def make_app(bridge):
     async def health(_):
-        ok = bridge.connected and not bridge.failing
+        devices = len(bridge.store.devices())
+        # A bridge with no phone on the far side delivers nothing, so it can't call itself healthy. No phone, no ring.
+        ok = bridge.connected and not bridge.failing and devices > 0
         return web.json_response(
-            {"connected": bridge.connected, "push_failing": bridge.failing, "devices": len(bridge.store.devices())},
+            {"connected": bridge.connected, "push_failing": bridge.failing, "devices": devices},
             status=200 if ok else 503,
         )
+
+    async def ready(_):
+        # For Docker. It leaves the phones out, or a proxy that shuns sick containers would lock out the cure.
+        return web.Response(status=200 if bridge.connected and not bridge.failing else 503)
 
     async def allowed(request):
         """The phone proves itself with its own Gotify client token, and must be the same Gotify user as iPush.
 
         Any valid token isn't enough: another user on the server would get this user's messages."""
         token = request.headers.get("X-Gotify-Key", "")
-        if not token or bridge.user_id is None:
+        if not token:
             return False
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as http:
-            async with http.get(bridge.url + "/current/user", headers={"X-Gotify-Key": token}) as reply:
-                return reply.status == 200 and (await reply.json())["id"] == bridge.user_id
+        # Gotify being out is our problem and not the phone's. Say 503, so the app doesn't blame a perfectly good token.
+        if bridge.user_id is None:
+            raise web.HTTPServiceUnavailable(text="iPush hasn't reached Gotify yet")
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as http:
+                async with http.get(bridge.url + "/current/user", headers={"X-Gotify-Key": token}) as reply:
+                    if reply.status >= 500:
+                        raise web.HTTPServiceUnavailable(text="Gotify is having trouble")
+                    return reply.status == 200 and (await reply.json())["id"] == bridge.user_id
+        except (TimeoutError, aiohttp.ClientError) as error:
+            raise web.HTTPServiceUnavailable(text="iPush can't reach Gotify") from error
 
     async def register(request):
         if not await allowed(request):
@@ -297,7 +311,12 @@ def make_app(bridge):
 
     app = web.Application(client_max_size=8192)
     app.add_routes(
-        [web.get("/health", health), web.post("/devices", register), web.delete("/devices/{token}", unregister)]
+        [
+            web.get("/health", health),
+            web.get("/ready", ready),
+            web.post("/devices", register),
+            web.delete("/devices/{token}", unregister),
+        ]
     )
     return app
 

@@ -46,24 +46,3 @@ extension Date {
         return formatted(date: .numeric, time: .omitted)
     }
 }
-
-extension MessageText {
-    /// The preview as one flowing paragraph. Each line break in a list row pushes another message off the screen.
-    static func digest(_ message: Message) -> AttributedString {
-        let text = preview(message)
-        var result = AttributedString()
-        var start = text.startIndex
-        func take(to end: AttributedString.Index) {
-            let line = text[start..<end]
-            guard line.characters.contains(where: { !$0.isWhitespace }) else { return }
-            if !result.characters.isEmpty { result += AttributedString(" ") }
-            result += AttributedString(line)
-        }
-        for index in text.characters.indices where text.characters[index].isNewline {
-            take(to: index)
-            start = text.characters.index(after: index)
-        }
-        take(to: text.endIndex)
-        return result
-    }
-}

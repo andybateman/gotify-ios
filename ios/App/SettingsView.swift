@@ -1,23 +1,41 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @Bindable var model: AppModel
+    let model: AppModel
+    // Typed here first and handed over on Save, so a half-typed address never gets the token.
+    // Draft dodging, the good kind.
+    @State private var gotify: String
+    @State private var ipush: String
+    @State private var token: String
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(Density.key) private var density = Density.compact
+
+    init(model: AppModel) {
+        self.model = model
+        _gotify = State(initialValue: model.gotifyURL)
+        _ipush = State(initialValue: model.ipushURL)
+        _token = State(initialValue: model.clientToken)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Servers") {
-                    field("Gotify") { TextField("https://…", text: $model.gotifyURL).keyboardType(.URL) }
-                    field("iPush") { TextField("https://…", text: $model.ipushURL).keyboardType(.URL) }
-                    field("Gotify client token") { SecureField("Required", text: $model.clientToken) }
+                    field("Gotify") { TextField("https://…", text: $gotify).keyboardType(.URL) }
+                    field("iPush") { TextField("https://…", text: $ipush).keyboardType(.URL) }
+                    field("Gotify client token") { SecureField("Required", text: $token) }
                 }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 Section("Push") {
                     status
-                    Button("Save and register") { Task { await model.save() } }
-                        .disabled(!model.isSetUp || model.push == .working)
+                    Button("Save and register") { Task { await model.save(gotify: gotify, ipush: ipush, token: token) } }
+                        .disabled(!AppModel.canConnect(gotify, ipush, token) || model.push == .working)
+                }
+                Section("Message list") {
+                    Picker("Spacing", selection: $density) {
+                        ForEach(Density.allCases) { Text($0.name).tag($0) }
+                    }
                 }
                 // Answers "am I on the new one?" without a trip to Xcode.
                 Section {} footer: {

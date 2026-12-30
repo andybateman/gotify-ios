@@ -18,6 +18,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        // Up to 0.4 the shared cache held on to replies, token included. One good sweep and the place is clean.
+        if !UserDefaults.standard.bool(forKey: "sweptCache") {
+            URLCache.shared.removeAllCachedResponses()
+            UserDefaults.standard.set(true, forKey: "sweptCache")
+        }
         return true
     }
 
@@ -39,7 +44,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// An alert was tapped. The extension left the message's details on it.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let content = response.notification.request.content
-        guard let id = content.userInfo["id"] as? Int, let app = content.userInfo["appid"] as? Int else { return }
+        guard let id = content.userInfo["id"] as? Int, let app = content.userInfo["appid"] as? Int,
+              // The catch-up note stands in for a crowd (iPush sends it as app 0). Open the list and let them all in.
+              app > 0
+        else { return }
         let message = Message(id: id, appid: app, title: content.title, message: content.body)
         await AppModel.shared.open(message)
     }

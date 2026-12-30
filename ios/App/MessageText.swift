@@ -6,11 +6,26 @@ enum MessageText {
         message.isMarkdown ? markdown(message.message) : plain(message.message)
     }
 
-    /// For the list: links keep quiet, so tapping a row opens the message and not somebody's website.
-    static func preview(_ message: Message) -> AttributedString {
-        var text = body(message)
-        text.link = nil
-        return text
+    /// The most of a message the list will ever style. Well past what five lines can show, and
+    /// a pasted log can go on a bit. Nobody wants the whole tree.
+    static let digestLimit = 1500
+
+    /// For the list: one flowing paragraph, as each line break in a row pushes another message off the screen.
+    /// Links keep quiet, so tapping a row opens the message and not somebody's website.
+    static func digest(_ message: Message) -> AttributedString {
+        let text = String(message.message.prefix(digestLimit))
+        guard message.isMarkdown else { return AttributedString(flowing(text)) }
+        var result = AttributedString()
+        for line in markdownLines(text) where line.characters.contains(where: { !$0.isWhitespace }) {
+            if !result.characters.isEmpty { result += AttributedString(" ") }
+            result += line
+        }
+        result.link = nil
+        return result
+    }
+
+    private static func flowing(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline).filter { !$0.allSatisfy(\.isWhitespace) }.joined(separator: " ")
     }
 
     static func plain(_ text: String) -> AttributedString {
@@ -28,6 +43,15 @@ enum MessageText {
 
     /// SwiftUI's Markdown does bold, links and code but not blocks, so headings, bullets and fences are done by line.
     static func markdown(_ text: String) -> AttributedString {
+        var result = AttributedString()
+        for (index, line) in markdownLines(text).enumerated() {
+            if index > 0 { result += AttributedString("\n") }
+            result += line
+        }
+        return result
+    }
+
+    private static func markdownLines(_ text: String) -> [AttributedString] {
         var lines: [AttributedString] = []
         var inFence = false
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
@@ -48,12 +72,7 @@ enum MessageText {
                 lines.append(inline(String(line)))
             }
         }
-        var result = AttributedString()
-        for (index, line) in lines.enumerated() {
-            if index > 0 { result += AttributedString("\n") }
-            result += line
-        }
-        return result
+        return lines
     }
 
     private static func inline(_ text: String) -> AttributedString {

@@ -19,6 +19,10 @@ import ipush
 
 KEY = bytes(range(32))
 TOKEN = "ab" * 32
+SEAL = (
+    "AAAAAAAAAAAAAAAAdZ7cupcWo4okiItUaFz4/fB5dmAEoUJb6erf5ufFfXQMPoXXX4LLJB/jU5ikvRov"
+    "zmJj3FlTDcAi003j4UAhiskbVm+xvTmMtqkjWIadauRqYTorZwmdMe9hg6L//Tt5"
+)
 
 
 def unseal(payload, key=KEY):
@@ -136,6 +140,13 @@ def test_apple_cannot_read_it():
     assert b"door" not in payload and b"Backups" not in payload
 
 
+def test_seal_matches_the_app(monkeypatch):
+    """ios/Tests/main.swift opens this same seal. Change the recipe at one end only and one of us will squeal."""
+    monkeypatch.setattr(ipush.os, "urandom", bytes)
+    message = {"id": 7, "appid": 3, "title": "Backups", "message": "Kererū on the line 🐹", "priority": 5}
+    assert json.loads(ipush.build_payload(message, KEY))["e"] == SEAL
+
+
 def test_live_message(tmp_path, monkeypatch):
     async def test(gotify, apple, bridge):
         await until(lambda: bridge.connected)
@@ -191,8 +202,27 @@ def test_forgets_dead_phones(tmp_path, monkeypatch):
         apple.replies = [(410, "Unregistered")]
         await gotify.post(msg(1))
         await until(lambda: bridge.store.devices() == [])
+        async with TestClient(TestServer(ipush.make_app(bridge))) as client:
+            assert (await client.get("/health")).status == 503  # nobody left to tell
+            assert (await client.get("/ready")).status == 200  # but still open for a phone to come back
 
     with_bridge(test, tmp_path, monkeypatch, last_id=0)
+
+
+def test_gotify_outage_is_not_the_phones_fault(tmp_path, monkeypatch):
+    async def test(gotify, apple, bridge):
+        await until(lambda: bridge.connected)
+        async with TestClient(TestServer(ipush.make_app(bridge))) as client:
+
+            async def post():
+                return (await client.post("/devices", json={}, headers={"X-Gotify-Key": "phone"})).status
+
+            url, bridge.url = bridge.url, "http://127.0.0.1:1"
+            assert await post() == 503
+            bridge.url, bridge.user_id = url, None
+            assert await post() == 503
+
+    with_bridge(test, tmp_path, monkeypatch)
 
 
 def test_registration(tmp_path, monkeypatch):

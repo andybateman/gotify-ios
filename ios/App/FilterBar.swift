@@ -28,10 +28,17 @@ struct FilterBar: View {
 
             Button(action: openSettings) {
                 Image(systemName: "gear").font(.title3).frame(width: 52, height: 52).contentShape(.circle)
+                    // Alerts that stop arriving are easy to miss, so somebody has to say something.
+                    .overlay(alignment: .topTrailing) {
+                        if model.pushIsBroken {
+                            Image(systemName: "exclamationmark.circle.fill")
+                                .font(.footnote).foregroundStyle(.white, .red).padding(8)
+                        }
+                    }
             }
             .buttonStyle(.plain)
             .background { glass(.circle) }
-            .accessibilityLabel("Settings")
+            .accessibilityLabel(model.pushIsBroken ? "Settings, alerts aren't working" : "Settings")
             .accessibilityShowsLargeContentViewer { Label("Settings", systemImage: "gear") }
         }
         .padding(.horizontal, 12)
